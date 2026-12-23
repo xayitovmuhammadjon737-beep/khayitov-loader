@@ -2,9 +2,12 @@ package com.khayitov.loader;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Gravity;
@@ -14,14 +17,12 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.util.ArrayList;
+import java.util.List;
 
 public class MainActivity extends Activity {
-    private static final String[] GAMES = {
-        "com.tencent.ig", "com.pubg.krmobile", "com.reveny.nativecheck", "com.tencent.tmgp.pubgmhd"
-    };
-    private static final String[] GAME_NAMES = {
-        "PUBG Mobile (Global)", "PUBG Mobile (KR)", "NativeCheck", "PUBG Mobile (CN)"
-    };
+    private final List<String> gamePkgs = new ArrayList<>();
+    private final List<String> gameNames = new ArrayList<>();
     private int selected = 0;
 
     private int dp(int v) { return (int)(v * getResources().getDisplayMetrics().density); }
@@ -35,6 +36,8 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        loadGames();
+
         ScrollView sv = new ScrollView(this);
         sv.setBackgroundColor(0xFF0B1220);
         sv.setFillViewport(true);
@@ -64,14 +67,12 @@ public class MainActivity extends Activity {
         ed.setPadding(0, dp(16), 0, dp(12));
         root.addView(ed);
 
-        addBtn(root, "+ ADD MY GAME", v ->
-            Toast.makeText(this, "O'yin paketini tanlang: GAME LIST", Toast.LENGTH_SHORT).show());
+        addBtn(root, "+ ADD MY GAME", v -> {
+            loadGames();
+            Toast.makeText(this, "Topilgan o'yinlar: " + gamePkgs.size(), Toast.LENGTH_SHORT).show();
+        });
         addBtn(root, "MODULE MANAGER", v -> showModules());
-        addBtn(root, "GAME LIST", v -> new AlertDialog.Builder(this)
-            .setTitle("GAME LIST")
-            .setSingleChoiceItems(GAME_NAMES, selected, (d, which) -> selected = which)
-            .setPositiveButton("OK", (d, w) -> {})
-            .show());
+        addBtn(root, "GAME LIST", v -> showGameList());
         addBtn(root, "ACTIVATE FLOATING MENU", v -> {
             if (!Settings.canDrawOverlays(this)) {
                 startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -79,9 +80,12 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Overlay ruxsatini bering", Toast.LENGTH_LONG).show();
                 return;
             }
-            startService(new Intent(this, FloatingService.class));
+            Intent si = new Intent(this, FloatingService.class);
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(si);
+            else startService(si);
+            Toast.makeText(this, "Floating menyu yoqildi (K tugmasi)", Toast.LENGTH_SHORT).show();
         });
-        addBtn(root, "OPEN SELECTED GAME", v -> launchGame(GAMES[selected]));
+        addBtn(root, "OPEN SELECTED GAME", v -> launchGame());
         addBtn(root, "STOP FLOATING MENU", v -> {
             stopService(new Intent(this, FloatingService.class));
             Toast.makeText(this, "Floating menu to'xtatildi", Toast.LENGTH_SHORT).show();
@@ -105,6 +109,40 @@ public class MainActivity extends Activity {
 
         sv.addView(root);
         setContentView(sv);
+    }
+
+    private void loadGames() {
+        gamePkgs.clear();
+        gameNames.clear();
+        PackageManager pm = getPackageManager();
+        List<ApplicationInfo> apps = pm.getInstalledApplications(PackageManager.GET_META_DATA);
+        for (ApplicationInfo ai : apps) {
+            String p = ai.packageName;
+            boolean isGame = (ai.flags & ApplicationInfo.FLAG_IS_GAME) != 0
+                || p.contains("tencent") || p.contains("pubg")
+                || p.contains("game") || p.contains("freefire")
+                || p.contains("mihoyo") || p.contains("supercell");
+            if (isGame) {
+                gamePkgs.add(p);
+                gameNames.add(pm.getApplicationLabel(ai).toString() + "\n" + p);
+            }
+        }
+        if (gamePkgs.isEmpty()) {
+            gamePkgs.add("com.tencent.ig");
+            gameNames.add("PUBG Mobile (Global)\ncom.tencent.ig");
+        }
+        if (selected >= gamePkgs.size()) selected = 0;
+    }
+
+    private void showGameList() {
+        loadGames();
+        String[] arr = gameNames.toArray(new String[0]);
+        new AlertDialog.Builder(this)
+            .setTitle("GAME LIST (" + arr.length + ")")
+            .setSingleChoiceItems(arr, selected, (d, which) -> selected = which)
+            .setPositiveButton("OPEN", (d, w) -> launchGame())
+            .setNegativeButton("CLOSE", null)
+            .show();
     }
 
     private void addBtn(LinearLayout root, String text, View.OnClickListener l) {
@@ -141,12 +179,18 @@ public class MainActivity extends Activity {
             .show();
     }
 
-    private void launchGame(String pkg) {
+    private void launchGame() {
+        if (gamePkgs.isEmpty()) loadGames();
+        String pkg = gamePkgs.get(selected);
         Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
         if (i == null) {
             Toast.makeText(this, "O'yin topilmadi: " + pkg, Toast.LENGTH_LONG).show();
             return;
         }
-        startActivity(i);
+        try {
+            startActivity(i);
+        } catch (Exception e) {
+            Toast.makeText(this, "Xato: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
     }
 }

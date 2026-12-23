@@ -1,4 +1,7 @@
 package com.khayitov.loader;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Intent;
 import android.graphics.PixelFormat;
@@ -14,6 +17,7 @@ public class FloatingService extends Service {
     private View bubble;
     private View panel;
     private boolean panelShown = false;
+    private WindowManager.LayoutParams bubbleParams;
 
     private int dp(int v) { return (int)(v * getResources().getDisplayMetrics().density); }
 
@@ -27,18 +31,39 @@ public class FloatingService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+        startForeground(1, buildNotification());
         addBubble();
     }
 
-    private WindowManager.LayoutParams lp(int w, int h, int gravity) {
-        WindowManager.LayoutParams p = new WindowManager.LayoutParams(
-            w, h,
-            Build.VERSION.SDK_INT >= 26
-                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                : WindowManager.LayoutParams.TYPE_PHONE,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT);
+    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        return START_STICKY;
+    }
+
+    private Notification buildNotification() {
+        String chId = "khayitov";
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel ch = new NotificationChannel(chId, "KHAYITOV", NotificationManager.IMPORTANCE_LOW);
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (nm != null) nm.createNotificationChannel(ch);
+        }
+        Notification.Builder b = (Build.VERSION.SDK_INT >= 26)
+            ? new Notification.Builder(this, chId)
+            : new Notification.Builder(this);
+        b.setContentTitle("KHAYITOV")
+         .setContentText("Floating menu faol")
+         .setSmallIcon(android.R.drawable.ic_dialog_info)
+         .setOngoing(true);
+        return b.build();
+    }
+
+    private WindowManager.LayoutParams makeLp(int w, int h, int gravity, boolean focusable) {
+        int type = (Build.VERSION.SDK_INT >= 26)
+            ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            : WindowManager.LayoutParams.TYPE_PHONE;
+        int flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                  | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
+        if (!focusable) flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+        WindowManager.LayoutParams p = new WindowManager.LayoutParams(w, h, type, flags, PixelFormat.TRANSLUCENT);
         p.gravity = gravity;
         return p;
     }
@@ -51,19 +76,29 @@ public class FloatingService extends Service {
         tv.setTypeface(null, Typeface.BOLD);
         tv.setGravity(Gravity.CENTER);
         tv.setBackground(round(0xFF4FA3FF, 50));
+        tv.setClickable(true);
+        tv.setFocusable(true);
 
-        WindowManager.LayoutParams p = lp(dp(56), dp(56), Gravity.START | Gravity.TOP);
-        p.x = dp(12); p.y = dp(120);
+        bubbleParams = makeLp(dp(56), dp(56), Gravity.START | Gravity.TOP, false);
+        bubbleParams.x = dp(12);
+        bubbleParams.y = dp(120);
+
+        tv.setOnTouchListener(new DragTouchListener(bubbleParams));
         tv.setOnClickListener(v -> togglePanel());
-        tv.setOnTouchListener(new DragTouchListener(p));
+
         bubble = tv;
-        wm.addView(bubble, p);
+        wm.addView(bubble, bubbleParams);
     }
 
     private void togglePanel() {
-        if (panelShown) { wm.removeView(panel); panel = null; panelShown = false; return; }
+        if (panelShown) {
+            if (panel != null) wm.removeView(panel);
+            panel = null;
+            panelShown = false;
+            return;
+        }
         panel = buildPanel();
-        WindowManager.LayoutParams p = lp(dp(300), WindowManager.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        WindowManager.LayoutParams p = makeLp(dp(300), WindowManager.LayoutParams.WRAP_CONTENT, Gravity.CENTER, false);
         wm.addView(panel, p);
         panelShown = true;
     }
@@ -79,6 +114,7 @@ public class FloatingService extends Service {
         title.setTextColor(0xFF4FA3FF);
         title.setTextSize(18);
         title.setGravity(Gravity.CENTER);
+        title.setPadding(0, 0, 0, dp(10));
         root.addView(title);
 
         root.addView(makeBtn("ESP : " + on(Prefs.KEY_ESP), v -> toggle(Prefs.KEY_ESP, (Button)v)));
@@ -90,6 +126,7 @@ public class FloatingService extends Service {
         sp.setText("SPEED CONTROL");
         sp.setTextColor(0xFFFFFFFF);
         sp.setGravity(Gravity.CENTER);
+        sp.setPadding(0, dp(8), 0, 0);
         root.addView(sp);
 
         SeekBar sb = new SeekBar(this);
@@ -135,20 +172,34 @@ public class FloatingService extends Service {
         b.setTextColor(0xFFFFFFFF);
         b.setBackground(round(0xFF1E6F6A, 14));
         b.setOnClickListener(l);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(48));
+        lp.bottomMargin = dp(8);
+        b.setLayoutParams(lp);
         return b;
     }
 
     private class DragTouchListener implements View.OnTouchListener {
         private final WindowManager.LayoutParams p;
         private int dx, dy;
+        private boolean moved;
         DragTouchListener(WindowManager.LayoutParams p) { this.p = p; }
         public boolean onTouch(View v, MotionEvent e) {
             switch (e.getAction()) {
                 case MotionEvent.ACTION_DOWN:
-                    dx = (int)e.getRawX() - p.x; dy = (int)e.getRawY() - p.y; return false;
+                    dx = (int)e.getRawX() - p.x;
+                    dy = (int)e.getRawY() - p.y;
+                    moved = false;
+                    return false;
                 case MotionEvent.ACTION_MOVE:
-                    p.x = (int)e.getRawX() - dx; p.y = (int)e.getRawY() - dy;
-                    wm.updateViewLayout(v, p); return true;
+                    int nx = (int)e.getRawX() - dx;
+                    int ny = (int)e.getRawY() - dy;
+                    if (Math.abs(nx - p.x) > dp(5) || Math.abs(ny - p.y) > dp(5)) moved = true;
+                    p.x = nx; p.y = ny;
+                    wm.updateViewLayout(v, p);
+                    return moved;
+                case MotionEvent.ACTION_UP:
+                    return moved;
             }
             return false;
         }
