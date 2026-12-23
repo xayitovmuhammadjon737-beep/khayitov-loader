@@ -14,8 +14,7 @@ import android.widget.*;
 
 public class FloatingService extends Service {
     private WindowManager wm;
-    private View bubble;
-    private View panel;
+    private View bubble, panel;
     private boolean panelShown = false;
     private WindowManager.LayoutParams bubbleParams;
 
@@ -35,9 +34,7 @@ public class FloatingService extends Service {
         addBubble();
     }
 
-    @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        return START_STICKY;
-    }
+    @Override public int onStartCommand(Intent i, int f, int s) { return START_STICKY; }
 
     private Notification buildNotification() {
         String chId = "khayitov";
@@ -47,8 +44,7 @@ public class FloatingService extends Service {
             if (nm != null) nm.createNotificationChannel(ch);
         }
         Notification.Builder b = (Build.VERSION.SDK_INT >= 26)
-            ? new Notification.Builder(this, chId)
-            : new Notification.Builder(this);
+            ? new Notification.Builder(this, chId) : new Notification.Builder(this);
         b.setContentTitle("KHAYITOV")
          .setContentText("Floating menu faol")
          .setSmallIcon(android.R.drawable.ic_dialog_info)
@@ -77,15 +73,10 @@ public class FloatingService extends Service {
         tv.setGravity(Gravity.CENTER);
         tv.setBackground(round(0xFF4FA3FF, 50));
         tv.setClickable(true);
-        tv.setFocusable(true);
-
         bubbleParams = makeLp(dp(56), dp(56), Gravity.START | Gravity.TOP, false);
-        bubbleParams.x = dp(12);
-        bubbleParams.y = dp(120);
-
+        bubbleParams.x = dp(12); bubbleParams.y = dp(120);
         tv.setOnTouchListener(new DragTouchListener(bubbleParams));
         tv.setOnClickListener(v -> togglePanel());
-
         bubble = tv;
         wm.addView(bubble, bubbleParams);
     }
@@ -93,13 +84,10 @@ public class FloatingService extends Service {
     private void togglePanel() {
         if (panelShown) {
             if (panel != null) wm.removeView(panel);
-            panel = null;
-            panelShown = false;
-            return;
+            panel = null; panelShown = false; return;
         }
         panel = buildPanel();
-        WindowManager.LayoutParams p = makeLp(dp(300), WindowManager.LayoutParams.WRAP_CONTENT, Gravity.CENTER, false);
-        wm.addView(panel, p);
+        wm.addView(panel, makeLp(dp(300), WindowManager.LayoutParams.WRAP_CONTENT, Gravity.CENTER, false));
         panelShown = true;
     }
 
@@ -117,10 +105,19 @@ public class FloatingService extends Service {
         title.setPadding(0, 0, 0, dp(10));
         root.addView(title);
 
-        root.addView(makeBtn("ESP : " + on(Prefs.KEY_ESP), v -> toggle(Prefs.KEY_ESP, (Button)v)));
-        root.addView(makeBtn("DEVELOPER VISION : " + on("dev"), v -> toggle("dev", (Button)v)));
+        root.addView(makeBtn("ESP : " + on(Prefs.KEY_ESP), v -> {
+            toggle(Prefs.KEY_ESP, (Button)v);
+            if (Prefs.isOn(this, Prefs.KEY_ESP)) LuaLauncher.runLua(this, "MetroBoxFog.lua");
+        }));
+        root.addView(makeBtn("DEVELOPER VISION : " + on(Prefs.KEY_DEV), v -> {
+            toggle(Prefs.KEY_DEV, (Button)v);
+            if (Prefs.isOn(this, Prefs.KEY_DEV)) LuaLauncher.runLua(this, "CoronaBypass.lua");
+        }));
         root.addView(makeBtn("AIM ASSIST : " + on(Prefs.KEY_AIM), v -> toggle(Prefs.KEY_AIM, (Button)v)));
-        root.addView(makeBtn("SKIN MANAGER : " + on(Prefs.KEY_SKIN), v -> toggle(Prefs.KEY_SKIN, (Button)v)));
+        root.addView(makeBtn("SKIN MANAGER : " + on(Prefs.KEY_SKIN), v -> {
+            toggle(Prefs.KEY_SKIN, (Button)v);
+            if (Prefs.isOn(this, Prefs.KEY_SKIN)) LuaLauncher.runLua(this, "skins.lua");
+        }));
 
         TextView sp = new TextView(this);
         sp.setText("SPEED CONTROL");
@@ -147,25 +144,21 @@ public class FloatingService extends Service {
         close.setBackground(round(0xFF8B5CF6, 14));
         close.setOnClickListener(v -> togglePanel());
         root.addView(close);
-
         return root;
     }
 
     private boolean on(String k) { return Prefs.isOn(this, k); }
-
     private void toggle(String k, Button b) {
         boolean v = !Prefs.isOn(this, k);
         Prefs.set(this, k, v);
         b.setText(label(k) + " : " + (v ? "ON" : "OFF"));
     }
-
     private String label(String k) {
         if (k.equals(Prefs.KEY_ESP)) return "ESP";
         if (k.equals(Prefs.KEY_AIM)) return "AIM ASSIST";
         if (k.equals(Prefs.KEY_SKIN)) return "SKIN MANAGER";
         return "DEVELOPER VISION";
     }
-
     private Button makeBtn(String text, View.OnClickListener l) {
         Button b = new Button(this);
         b.setText(text);
@@ -181,25 +174,17 @@ public class FloatingService extends Service {
 
     private class DragTouchListener implements View.OnTouchListener {
         private final WindowManager.LayoutParams p;
-        private int dx, dy;
-        private boolean moved;
+        private int dx, dy; private boolean moved;
         DragTouchListener(WindowManager.LayoutParams p) { this.p = p; }
         public boolean onTouch(View v, MotionEvent e) {
             switch (e.getAction()) {
                 case MotionEvent.ACTION_DOWN:
-                    dx = (int)e.getRawX() - p.x;
-                    dy = (int)e.getRawY() - p.y;
-                    moved = false;
-                    return false;
+                    dx = (int)e.getRawX() - p.x; dy = (int)e.getRawY() - p.y; moved = false; return false;
                 case MotionEvent.ACTION_MOVE:
-                    int nx = (int)e.getRawX() - dx;
-                    int ny = (int)e.getRawY() - dy;
+                    int nx = (int)e.getRawX() - dx; int ny = (int)e.getRawY() - dy;
                     if (Math.abs(nx - p.x) > dp(5) || Math.abs(ny - p.y) > dp(5)) moved = true;
-                    p.x = nx; p.y = ny;
-                    wm.updateViewLayout(v, p);
-                    return moved;
-                case MotionEvent.ACTION_UP:
-                    return moved;
+                    p.x = nx; p.y = ny; wm.updateViewLayout(v, p); return moved;
+                case MotionEvent.ACTION_UP: return moved;
             }
             return false;
         }

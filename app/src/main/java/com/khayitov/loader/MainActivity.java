@@ -4,6 +4,11 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -13,10 +18,12 @@ import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -34,29 +41,57 @@ public class MainActivity extends Activity {
         return g;
     }
 
+    private Bitmap loadLogo() {
+        try {
+            InputStream is = getAssets().open("logo.png");
+            Bitmap b = BitmapFactory.decodeStream(is);
+            is.close();
+            return b;
+        } catch (Exception e) { return null; }
+    }
+
+    private Bitmap makeFallbackLogo(int size) {
+        Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(0xFF4FA3FF); c.drawCircle(size/2f, size/2f, size/2f, p);
+        p.setColor(Color.WHITE); p.setTextSize(size/2f); p.setTextAlign(Paint.Align.CENTER);
+        p.setFakeBoldText(true);
+        c.drawText("K", size/2f, size/2f + size/6f, p);
+        return bmp;
+    }
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         loadGames();
-
         ScrollView sv = new ScrollView(this);
         sv.setBackgroundColor(0xFF0B1220);
         sv.setFillViewport(true);
-
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(20), dp(20), dp(20), dp(20));
+
+        ImageView logo = new ImageView(this);
+        Bitmap lb = loadLogo();
+        logo.setImageBitmap(lb != null ? lb : makeFallbackLogo(dp(80)));
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(dp(80), dp(80));
+        llp.gravity = Gravity.CENTER_HORIZONTAL;
+        logo.setLayoutParams(llp);
+        root.addView(logo);
 
         TextView title = new TextView(this);
         title.setText("❄ KHAYITOV");
         title.setTextColor(0xFF4FA3FF);
         title.setTextSize(30);
         title.setTypeface(null, Typeface.BOLD);
+        title.setGravity(Gravity.CENTER);
         root.addView(title);
 
         TextView sub = new TextView(this);
         sub.setText("UNIVERSAL GAME CONTROL v2.0");
         sub.setTextColor(0xFF9FB0C9);
         sub.setTextSize(12);
+        sub.setGravity(Gravity.CENTER);
         root.addView(sub);
 
         TextView ed = new TextView(this);
@@ -65,6 +100,7 @@ public class MainActivity extends Activity {
         ed.setTextSize(22);
         ed.setTypeface(null, Typeface.BOLD);
         ed.setPadding(0, dp(16), 0, dp(12));
+        ed.setGravity(Gravity.CENTER);
         root.addView(ed);
 
         addBtn(root, "+ ADD MY GAME", v -> {
@@ -83,12 +119,11 @@ public class MainActivity extends Activity {
             Intent si = new Intent(this, FloatingService.class);
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(si);
             else startService(si);
-            Toast.makeText(this, "Floating menyu yoqildi (K tugmasi)", Toast.LENGTH_SHORT).show();
         });
         addBtn(root, "OPEN SELECTED GAME", v -> launchGame());
         addBtn(root, "STOP FLOATING MENU", v -> {
             stopService(new Intent(this, FloatingService.class));
-            Toast.makeText(this, "Floating menu to'xtatildi", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "To'xtatildi", Toast.LENGTH_SHORT).show();
         });
 
         TextView foot = new TextView(this);
@@ -112,8 +147,7 @@ public class MainActivity extends Activity {
     }
 
     private void loadGames() {
-        gamePkgs.clear();
-        gameNames.clear();
+        gamePkgs.clear(); gameNames.clear();
         PackageManager pm = getPackageManager();
         List<ApplicationInfo> apps = pm.getInstalledApplications(PackageManager.GET_META_DATA);
         for (ApplicationInfo ai : apps) {
@@ -187,10 +221,7 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "O'yin topilmadi: " + pkg, Toast.LENGTH_LONG).show();
             return;
         }
-        try {
-            startActivity(i);
-        } catch (Exception e) {
-            Toast.makeText(this, "Xato: " + e.getMessage(), Toast.LENGTH_LONG).show();
-        }
+        try { startActivity(i); }
+        catch (Exception e) { Toast.makeText(this, "Xato: " + e.getMessage(), Toast.LENGTH_LONG).show(); }
     }
 }
